@@ -578,13 +578,14 @@
       if (last && last[0] === e[bk]) last[1].push(...pts.slice(1)); else segs.push([e[bk], pts]);
     }
     const cum = [0]; for (let i = 1; i < poly.length; i++) cum.push(cum[i - 1] + kmBetween(poly[i - 1], poly[i]) * 1000);
-    const man = [{ d: 0, text: '출발 · ' + (nameOf(E[0]) || '이름 없는 도로'), pt: poly[0] }];
+    const man = [{ d: 0, text: '출발', pt: poly[0] }];
     for (let i = 1; i < E.length; i++) {
       const j = est[i]; if (j < 1 || j >= poly.length - 1) continue;
       const d = ((bearing(poly[j], poly[j + 1]) - bearing(poly[j - 1], poly[j]) + 540) % 360) - 180, n0 = nameOf(E[i - 1]), n1 = nameOf(E[i]), changed = n0 !== n1;
       if (!changed && Math.abs(d) < 50) continue;
       if (changed && Math.abs(d) < 25 && E[i][5] < 150) continue;
-      const m = { d: cum[j], text: turnText(d) + (n1 ? ', ' + n1 : ''), pt: poly[j] };
+      if (turnText(d) === '직진') continue;   // 도로 이름을 안내하지 않으므로 직진은 알릴 필요가 없다
+      const m = { d: cum[j], text: turnText(d), pt: poly[j] };
       if (man.length > 1 && m.d - man[man.length - 1].d < 60) man[man.length - 1] = m; else man.push(m);
     }
     man.push({ d: cum[cum.length - 1], text: '목적지 도착', pt: poly[poly.length - 1] });
