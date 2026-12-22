@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#17795c"><title>강원 경치길 내비</title></head><body>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#17795c"><title>강원 경치길 내비</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"></head><body>
 <meta name="claude:search" content="강원도 전역(춘천 원주 강릉 속초 삼척 등)에서 가장 빠른 길과 바다 시야 점수를 반영한 경치 길을 지도 위에 겹쳐 비교하는 내비게이션 프로토타입. 경치 우선도, 우회 한도, 점수 방식을 바꾸면 경로, 시간, 바다 시야 비율이 바뀐다.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap">
@@ -108,6 +109,35 @@
     .app { grid-template-columns: minmax(0, 1fr); }
     .mapwrap { height: 56vh; min-height: 340px; }
   }
+
+  /* ---- 가로 화면 주행용 레이아웃: 지도 전체 화면 + 상단 바 + 오른쪽 서랍 ---- */
+  [hidden] { display: none !important; }
+  html, body { height: 100%; overflow: hidden; margin: 0; }
+  body { padding: 0 !important; }
+  header { display: none; }
+  .app { display: block; max-width: none; margin: 0; }
+  .mapwrap { position: fixed; inset: 0; height: 100dvh; min-height: 0; border: 0; border-radius: 0; }
+  .zoom { top: auto; bottom: 12px; right: max(12px, env(safe-area-inset-right)); }
+  .zoom button { width: 44px; height: 44px; font-size: 22px; }
+  #bar { position: absolute; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); top: 10px; display: flex; gap: 8px; align-items: center; z-index: 4; }
+  #bar .pill { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 0 16px; min-height: 44px; font: 500 14px var(--f-body); color: var(--fg); white-space: nowrap; }
+  #bar button.pill { cursor: pointer; }
+  #bar button.pill[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  #hint { flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden; text-overflow: ellipsis; }
+  #hint.warn { color: var(--warn); }
+  #btnGo { background: var(--accent) !important; color: var(--accent-fg) !important; border-color: var(--accent) !important; font-weight: 700 !important; font-size: 16px !important; }
+  .toast { top: 64px; left: max(10px, env(safe-area-inset-left)); }
+  #chip { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: 10px; max-width: calc(100% - 90px); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font: 500 13px/1.4 var(--f-body); cursor: pointer; z-index: 4; }
+  .side { position: fixed; top: 0; bottom: 0; right: 0; width: min(380px, 52vw); overflow-y: auto; background: var(--bg); padding: 12px max(12px, env(safe-area-inset-right)) 24px 12px; z-index: 10;
+          transform: translateX(105%); transition: transform .2s; box-shadow: -4px 0 18px rgba(0,0,0,.28); }
+  .side.open { transform: none; }
+  @media (prefers-reduced-motion: reduce) { .side { transition: none; } }
+  .side .legend { position: static; max-width: none; }
+  #menuClose { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: 700 14px var(--f-body); cursor: pointer; }
+  .drive { right: auto; width: min(62vw, 460px); left: max(10px, env(safe-area-inset-left)); }
+  #dvText { font-size: 22px; } #dvDist { font-size: 28px; }
+  .dvbtns button { min-height: 40px; padding: 6px 14px; }
+  .driving #bar, .driving #chip { display: none; }
 </style>
 
 <header>
@@ -119,25 +149,27 @@
   <div class="mapwrap" id="mapwrap">
     <canvas id="cv" aria-label="강원도 경로 비교 지도"></canvas>
     <div class="zoom"><button id="zin" aria-label="확대">+</button><button id="zout" aria-label="축소">−</button></div>
+    <div id="bar"><button type="button" class="pill" id="btnMe" aria-pressed="true">내 위치에서 출발</button><div class="pill" id="hint"></div><button type="button" class="pill" id="btnGo" hidden>안내 시작</button><button type="button" class="pill" id="btnClear" hidden>지우기</button><button type="button" class="pill" id="btnMenu">설정</button></div>
+    <div id="chip" hidden></div>
     <div class="toast" id="toast" hidden></div>
     <div class="drive" id="drive" hidden>
       <div class="dvmain"><div id="dvText"></div><div id="dvDist"></div></div>
       <div id="dvSub"></div>
       <div class="dvbtns"><label><input type="checkbox" id="dvVoice" checked> 음성 안내</label><button type="button" id="dvSpeed">시뮬 x1</button><button type="button" id="dvStop">종료</button></div>
     </div>
+  </div>
+
+  <div class="side" id="drawer">
+    <button type="button" id="menuClose">닫기</button>
     <div class="legend">
       <div class="row"><span class="sw"></span> 빠른 길(점선) <span style="color:var(--muted)">·</span> 경치 길은 구간 점수로 색칠</div>
       <div class="row" id="roadkey"><span><b class="rk" style="background:var(--c101)"></b>고속도로</span><span><b class="rk" style="background:var(--c103)"></b>국도</span><span><b class="rk" style="background:var(--c105)"></b>지방도</span><span><b class="rk" style="background:var(--c107)"></b>시군도</span></div>
       <div class="row"><span>경치 점수</span><span class="ramp"><i style="background:var(--s0)"></i><i style="background:var(--s1)"></i><i style="background:var(--s2)"></i><i style="background:var(--s3)"></i><i style="background:var(--s4)"></i></span><span style="color:var(--muted)">낮음 → 높음</span></div>
     </div>
-  </div>
 
-  <div class="side">
     <section class="card">
-      <h2>출발 → 도착</h2>
-      <div class="pairs" id="pairs"></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><button type="button" id="goGps" class="gobtn">주행 안내 (GPS)</button><button type="button" id="goSim" class="gobtn">주행 시뮬레이션</button></div>
-      <button type="button" id="pick" aria-pressed="false" style="margin-top:8px;width:100%;padding:8px;border-radius:8px;border:1px dashed var(--accent);background:transparent;color:var(--accent);font:500 13px var(--f-body);cursor:pointer">지도에서 출발·도착 직접 고르기</button>
+      <h2>경로 설정</h2>
+      <button type="button" id="goSim" class="gobtn" style="width:100%;min-height:44px">주행 시뮬레이션 (시험용)</button>
       <div class="ctl">
         <div>
           <label for="lvl">경치 우선도 <output id="lvlOut">3</output></label>
@@ -203,7 +235,7 @@
   let ROUTES = [], NET = [], COAST = [];
   let HW = [], RELIEF = null, RBOUNDS = null, BOUND = [], showRelief = true;
   const LABELS = [['춘천',127.7298,37.8813,0],['원주',127.9201,37.3422,0],['강릉',128.8760,37.7519,0],['속초',128.5912,38.2070,0],['동해',129.1144,37.5246,0],['삼척',129.1652,37.4499,0],['태백',128.9856,37.1641,0],['홍천',127.8886,37.6971,0],['횡성',127.9849,37.4917,0],['평창',128.3906,37.3706,0],['정선',128.6608,37.3807,0],['영월',128.4617,37.1837,0],['인제',128.1707,38.0697,0],['양구',127.9896,38.1054,0],['화천',127.7082,38.1062,0],['철원',127.3134,38.1467,0],['양양',128.619,38.0757,0],['고성',128.4688,38.3807,0],['설악산',128.4655,38.1195,1],['오대산',128.5430,37.7983,1],['대관령',128.7189,37.7000,1],['태백산',128.9167,37.0956,1],['치악산',128.0545,37.3700,1],['가리왕산',128.5430,37.4590,1]];
-  let GR = null, cur = null, CACHE = {}, picking = false, pickA = null;
+  let ME = null, useMe = true, GR = null, cur = null, CACHE = {}, picking = false, pickA = null;
   let method = 's_C';
   let pair = 0, level = 3, cap = 1.5, heat = false;
   let view = { cx: 0, cy: 0, k: 1 };      // world = (lon*COS, -lat); screen = (w - c) * k + size/2
@@ -245,7 +277,7 @@
     for (let i = 2; i < flat.length; i += 2) ctx.lineTo(sx(flat[i] / q), sy(flat[i + 1] / q));
   }
   function draw() {
-    if (!W || !cur || !GR) return;
+    if (!W || !GR) return;
     const c = css(), v = n => c.getPropertyValue(n).trim();
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = v('--map'); ctx.fillRect(0, 0, W, H);
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -280,7 +312,8 @@
       for (const f of HW) strokeFlat(f, 1e5); ctx.stroke();
     }
     // routes
-    const P = cur, rs = getSet(P), fast = rs[0], sc = rs[effective()];
+    const P = cur, rs = cur ? getSet(P) : null, fast = rs && rs[0], sc = rs && rs[effective()];
+    if (cur) {
     const line = (segs, width) => { ctx.beginPath(); segs.forEach(s => { s[1].forEach((p, i) => i ? ctx.lineTo(sx(p[0]), sy(p[1])) : ctx.moveTo(sx(p[0]), sy(p[1]))); }); ctx.stroke(); };
     ctx.strokeStyle = v('--casing'); ctx.lineWidth = 8; ctx.setLineDash([]); line(sc.segs);
     for (const s of sc.segs) {
@@ -290,14 +323,16 @@
     if (sc !== fast) {
       ctx.strokeStyle = v('--fast'); ctx.lineWidth = 2.5; ctx.setLineDash([7, 6]); line(fast.segs); ctx.setLineDash([]);
     }
-    if (picking && pickA) { ctx.fillStyle = v('--accent'); ctx.beginPath(); ctx.arc(sx(pickA[0]), sy(pickA[1]), 7, 0, 7); ctx.fill(); }
+    }
+    if (pickA) { ctx.fillStyle = v('--accent'); ctx.beginPath(); ctx.arc(sx(pickA[0]), sy(pickA[1]), 8, 0, 7); ctx.fill(); }
+    if (ME && !(drive && drive.pos)) { ctx.fillStyle = '#1a73e8'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx(ME[0]), sy(ME[1]), 8, 0, 7); ctx.stroke(); ctx.fill(); }
     if (drive && drive.pos) {
       const x = sx(drive.pos[0]), y = sy(drive.pos[1]); ctx.save(); ctx.translate(x, y); ctx.rotate((drive.heading || 0) * Math.PI / 180);
       ctx.fillStyle = '#1a73e8'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(9, 9); ctx.lineTo(0, 4); ctx.lineTo(-9, 9); ctx.closePath(); ctx.stroke(); ctx.fill(); ctx.restore();
     }
     drawLabels();
     // endpoints
-    const names = P.name.split(' → '), pts = [P.from_, P.to];
+    if (cur) { const names = P.name.split(' → '), pts = [P.from_, P.to];
     ctx.font = '700 12px ' + v('--f-body'); ctx.textBaseline = 'middle';
     pts.forEach((p, i) => {
       const x = sx(p[0]), y = sy(p[1]);
@@ -307,6 +342,7 @@
       const lx = x + 11 + tw > W - 8 ? x - 11 - tw : x + 11;
       ctx.lineWidth = 4; ctx.strokeStyle = v('--map'); ctx.strokeText(t, lx, y); ctx.fillStyle = v('--fg'); ctx.fillText(t, lx, y);
     });
+    }
   }
 
   function drawLabels() {
@@ -395,7 +431,7 @@
   function stopDrive() {
     if (!drive) return; clearInterval(drive.timer); if (drive.watch != null) try { navigator.geolocation.clearWatch(drive.watch); } catch (_) {}
     try { speechSynthesis.cancel(); } catch (_) {} try { drive.wake && drive.wake.release(); } catch (_) {}
-    drive = null; $('drive').hidden = true; schedule();
+    drive = null; $('drive').hidden = true; document.body.classList.remove('driving'); schedule();
   }
   function reroute(p) {
     const now = Date.now(); if (drive.lastRe && now - drive.lastRe < 10000) return; drive.lastRe = now;
@@ -422,6 +458,7 @@
     const rs = getSet(cur), R = rs && (rs[effective()] || rs[0]); if (!R || !R.poly) return;
     stopDrive(); $('toast').hidden = true;
     drive = { route: R, s: 0, pos: R.poly[0], heading: 0, off: 0, spoken: new Set(), voice: $('dvVoice').checked, mode, first: true, mult: 1 };
+    document.body.classList.add('driving'); $('drawer').classList.remove('open');
     $('drive').hidden = false; $('dvSpeed').hidden = mode !== 'sim'; view.k = 4500; view.cx = R.poly[0][0] * COS; view.cy = -R.poly[0][1];
     try { navigator.wakeLock && navigator.wakeLock.request('screen').then(w => { if (drive) drive.wake = w; }, () => {}); } catch (_) {}
     driveUI(R.man[0].text, '', '남은 거리 ' + fmtDist(R.total)); say('주행 안내를 시작합니다. ' + R.man[0].text);
@@ -433,7 +470,7 @@
       setTimeout(() => { if (drive && drive.mode === 'gps' && !drive.gps) fail('10초 안에 위치를 받지 못했습니다.'); }, 10000);
     }
   }
-  $('goGps').addEventListener('click', () => startDrive('gps'));
+  $('btnGo').addEventListener('click', () => startDrive('gps'));
   $('goSim').addEventListener('click', () => startDrive('sim'));
   $('dvStop').addEventListener('click', stopDrive);
   $('dvVoice').addEventListener('change', e => { if (drive) drive.voice = e.target.checked; if (!e.target.checked) try { speechSynthesis.cancel(); } catch (_) {} });
@@ -443,6 +480,7 @@
   const g = (r, k) => (r.mix[k] || 0);
   const pct = n => (Math.round(n * 10) / 10) + '%';
   function update() {
+    if (!cur) return;
     const P = cur, rs = getSet(P), e = effective(), f = rs[0], s = rs[e];
     $('lvlOut').textContent = level;
     const toast = $('toast');
@@ -468,6 +506,8 @@
     };
     $('mixes').innerHTML = '<div class="mixrow"><span>빠른 길</span>' + mixBar(f) + '</div><div class="mixrow"><span>경치 길</span>' + mixBar(s) + '</div><p style="margin:10px 0 0;font-size:12px;color:var(--muted)">경치 길 주요 도로: ' + s.names + '</p>';
     renderExport(f, s);
+    $('chip').hidden = false;
+    $('chip').textContent = '빠른 길 ' + fmtMin(f.min) + ' · ' + f.km + 'km  →  경치 길 ' + fmtMin(s.min) + ' · ' + s.km + 'km' + (diff > 0 ? ' (+' + diff + '분)' : '') + '  ·  바다 시야 ' + pct(f.sea) + ' → ' + pct(s.sea);
     schedule();
   }
 
@@ -588,34 +628,48 @@
     const r = cv.getBoundingClientRect(), x = px - r.left, y = py - r.top;
     return [((x - W / 2) / view.k + view.cx) / COS, -((y - H / 2) / view.k + view.cy)];
   }
-  function pickPoint(px, py) {
-    const [lon, lat] = screenToLonLat(px, py), sn = snap(lon, lat), toast = $('toast');
-    if (sn.km > 3) { toast.hidden = false; toast.style.color = 'var(--warn)'; toast.textContent = '도로망에서 3km 넘게 떨어진 곳입니다. 동해안 도로 근처를 눌러 주세요.'; return; }
-    const pt = [GR.nodes[sn.id][0] / 1e5, GR.nodes[sn.id][1] / 1e5];
-    if (!pickA) { pickA = pt; toast.hidden = false; toast.style.color = 'var(--muted)'; toast.textContent = '출발지를 정했습니다. 도착지를 눌러 주세요.'; schedule(); }
-    else {
-      stopDrive(); cur = { name: '출발 → 도착', from_: pickA, to: pt }; picking = false; pickA = null; $('pick').setAttribute('aria-pressed', 'false');
-      [...$('pairs').children].forEach(b => b.setAttribute('aria-pressed', 'false'));
-      const rs = getSet(cur), all = []; rs.forEach(r => r && r.segs.forEach(s => s[1].forEach(p => all.push(p))));
-      if (!all.length) { toast.hidden = false; toast.textContent = '두 지점을 잇는 경로를 찾지 못했습니다.'; return; }
-      const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
-      fitTo([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]); update();
-    }
+  const setHint = (t, warn) => { const h = $('hint'); h.textContent = t; h.classList.toggle('warn', !!warn); };
+  const nodePt = id => [GR.nodes[id][0] / 1e5, GR.nodes[id][1] / 1e5];
+  const homeHint = () => setHint(useMe ? '도착지를 지도에서 눌러 주세요 (출발: 내 위치)' : (pickA ? '출발지 선택됨. 도착지를 눌러 주세요' : '출발지를 지도에서 눌러 주세요'));
+  function syncMe() { $('btnMe').setAttribute('aria-pressed', String(useMe)); homeHint(); }
+  function getMe(cb) {
+    if (!navigator.geolocation) return cb(false);
+    navigator.geolocation.getCurrentPosition(p => { ME = [p.coords.longitude, p.coords.latitude]; schedule(); cb(true); }, () => cb(false), { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 });
   }
-
-  function selectPair(i, instant) {
-    stopDrive(); pair = i; cur = ROUTES[i]; picking = false; pickA = null; $('pick').setAttribute('aria-pressed', 'false'); [...$('pairs').children].forEach((b, j) => b.setAttribute('aria-pressed', j === i));
-    const all = []; getSet(cur).forEach(r => r.segs.forEach(s => s[1].forEach(p => all.push(p))));
+  function build(a, b) {
+    stopDrive(); cur = { name: useMe ? '내 위치 → 목적지' : '출발지 → 도착지', from_: a, to: b }; pickA = null; $('toast').hidden = true;
+    const rs = getSet(cur), all = []; rs.forEach(r => r && r.segs.forEach(sg => sg[1].forEach(p => all.push(p))));
+    if (!all.length) { cur = null; setHint('두 지점을 잇는 경로를 찾지 못했습니다.', true); schedule(); return; }
     const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
-    fitTo([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], instant);
-    update();
+    fitTo([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+    $('btnGo').hidden = false; $('btnClear').hidden = false; setHint('경로 준비됨 · 설정에서 경치 우선도를 바꿀 수 있습니다'); update();
   }
+  function pickPoint(px, py) {
+    const [lon, lat] = screenToLonLat(px, py), sn = snap(lon, lat);
+    if (sn.km > 3) { setHint('도로망에서 3km 넘게 떨어진 곳입니다. 도로 근처를 눌러 주세요', true); return; }
+    const pt = nodePt(sn.id);
+    if (useMe) {
+      setHint('내 위치 확인 중…');
+      getMe(ok => {
+        if (!ok) { useMe = false; pickA = null; syncMe(); setHint('내 위치를 받지 못했습니다. 출발지를 지도에서 눌러 주세요', true); return; }
+        const sm = snap(ME[0], ME[1]);
+        if (sm.km > 3) { useMe = false; pickA = null; syncMe(); setHint('현재 위치가 강원도 도로망에서 멉니다. 출발지를 직접 눌러 주세요', true); return; }
+        build(nodePt(sm.id), pt);
+      });
+    } else if (!pickA) { pickA = pt; homeHint(); schedule(); }
+    else build(pickA, pt);
+  }
+  $('btnMe').addEventListener('click', () => { useMe = !useMe; pickA = null; syncMe(); if (useMe && !ME) getMe(() => {}); schedule(); });
+  $('btnClear').addEventListener('click', () => { stopDrive(); cur = null; pickA = null; $('btnGo').hidden = true; $('btnClear').hidden = true; $('chip').hidden = true; $('toast').hidden = true; homeHint(); fitTo([127.0, 37.0, 129.45, 38.65]); schedule(); });
+  $('btnMenu').addEventListener('click', () => $('drawer').classList.toggle('open'));
+  $('menuClose').addEventListener('click', () => $('drawer').classList.remove('open'));
+  $('chip').addEventListener('click', () => $('drawer').classList.add('open'));
 
   // pan / zoom
   const ptrs = new Map(); let last = null;
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); cv.classList.add('drag'); last = null; });
   let downAt = null; cv.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
-  cv.addEventListener('pointerup', e => { const was = ptrs.size === 1; ptrs.delete(e.pointerId); cv.classList.remove('drag'); last = null; if (picking && was && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) pickPoint(e.clientX, e.clientY); });
+  cv.addEventListener('pointerup', e => { const was = ptrs.size === 1; ptrs.delete(e.pointerId); cv.classList.remove('drag'); last = null; if (!drive && was && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) pickPoint(e.clientX, e.clientY); });
   cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); cv.classList.remove('drag'); last = null; });
   cv.addEventListener('pointermove', e => {
     if (!ptrs.has(e.pointerId)) return;
@@ -647,21 +701,15 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', schedule);
   new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-  $('pick').addEventListener('click', () => {
-    picking = !picking; pickA = null; $('pick').setAttribute('aria-pressed', String(picking));
-    const t = $('toast'); if (picking) { t.hidden = false; t.style.color = 'var(--muted)'; t.textContent = '지도에서 출발지를 눌러 주세요.'; } else { t.hidden = true; }
-    schedule();
-  });
   fetch('data/highways.json').then(r => r.json()).then(h => { HW = h; schedule(); }).catch(() => {});
   fetch('data/relief.png').then(r => r.blob()).then(b => createImageBitmap(b)).then(im => { RELIEF = im; schedule(); }).catch(() => {});
   Promise.all(['data/graph.json', 'data/coast.json', 'data/boundary.json', 'data/relief.json'].map(u => fetch(u).then(r => r.json()))).then(([g, c, bd, rb]) => {
     GR = g; COAST = c; BOUND = bd; RBOUNDS = rb; ROUTES = PRESETS;
     NET = g.edges.map(e => { const f = e[15]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); y0 = Math.min(y0, f[i + 1]); y1 = Math.max(y1, f[i + 1]); } return [e[6], e[12], e[13], f, [x0 / 1e5, y0 / 1e5, x1 / 1e5, y1 / 1e5]]; });
-    $('pairs').innerHTML = PRESETS.map((p, i) => '<button type="button" aria-pressed="false" data-i="' + i + '">' + p.name + '</button>').join('');
-    $('pairs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) selectPair(+b.dataset.i); });
-    resize(); selectPair(0, true);
+    resize(); fitTo([127.0, 37.0, 129.45, 38.65], true); syncMe();
   }).catch(() => { $('toast').hidden = false; $('toast').textContent = '데이터를 불러오지 못했습니다. 페이지를 새로고침해 주세요.'; });
 })();
 </script>
 
+<script>if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
 </body></html>
