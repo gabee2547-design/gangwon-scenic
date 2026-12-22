@@ -138,6 +138,8 @@
   #dvText { font-size: 22px; } #dvDist { font-size: 28px; }
   .dvbtns button { min-height: 40px; padding: 6px 14px; }
   .driving #bar, .driving #chip { display: none; }
+  #north { position: absolute; top: 10px; right: max(10px, env(safe-area-inset-right)); width: 44px; height: 44px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font: 700 13px var(--f-num); color: var(--fg); z-index: 3; pointer-events: none; }
+  #north::before { content: ''; position: absolute; top: -1px; left: 50%; margin-left: -5px; border: 5px solid transparent; border-bottom: 8px solid #d9382b; border-top: 0; }
 </style>
 
 <header>
@@ -151,11 +153,12 @@
     <div class="zoom"><button id="zin" aria-label="확대">+</button><button id="zout" aria-label="축소">−</button></div>
     <div id="bar"><button type="button" class="pill" id="btnMe" aria-pressed="true">내 위치에서 출발</button><div class="pill" id="hint"></div><button type="button" class="pill" id="btnGo" hidden>안내 시작</button><button type="button" class="pill" id="btnClear" hidden>지우기</button><button type="button" class="pill" id="btnMenu">설정</button></div>
     <div id="chip" hidden></div>
+    <div id="north" hidden><span>N</span></div>
     <div class="toast" id="toast" hidden></div>
     <div class="drive" id="drive" hidden>
       <div class="dvmain"><div id="dvText"></div><div id="dvDist"></div></div>
       <div id="dvSub"></div>
-      <div class="dvbtns"><label><input type="checkbox" id="dvVoice" checked> 음성 안내</label><button type="button" id="dvSpeed">시뮬 x1</button><button type="button" id="dvStop">종료</button></div>
+      <div class="dvbtns"><label><input type="checkbox" id="dvVoice" checked> 음성 안내</label><button type="button" id="dvSpeed">시뮬 x1</button><button type="button" id="dvRot">북쪽 고정</button><button type="button" id="dvStop">종료</button></div>
     </div>
   </div>
 
@@ -235,7 +238,7 @@
   let ROUTES = [], NET = [], COAST = [];
   let HW = [], RELIEF = null, RBOUNDS = null, BOUND = [], showRelief = true;
   const LABELS = [['춘천',127.7298,37.8813,0],['원주',127.9201,37.3422,0],['강릉',128.8760,37.7519,0],['속초',128.5912,38.2070,0],['동해',129.1144,37.5246,0],['삼척',129.1652,37.4499,0],['태백',128.9856,37.1641,0],['홍천',127.8886,37.6971,0],['횡성',127.9849,37.4917,0],['평창',128.3906,37.3706,0],['정선',128.6608,37.3807,0],['영월',128.4617,37.1837,0],['인제',128.1707,38.0697,0],['양구',127.9896,38.1054,0],['화천',127.7082,38.1062,0],['철원',127.3134,38.1467,0],['양양',128.619,38.0757,0],['고성',128.4688,38.3807,0],['설악산',128.4655,38.1195,1],['오대산',128.5430,37.7983,1],['대관령',128.7189,37.7000,1],['태백산',128.9167,37.0956,1],['치악산',128.0545,37.3700,1],['가리왕산',128.5430,37.4590,1]];
-  let ME = null, useMe = true, GR = null, cur = null, CACHE = {}, picking = false, pickA = null;
+  let rot = 0, rotT = 0, hu = 0, ME = null, useMe = true, GR = null, cur = null, CACHE = {}, picking = false, pickA = null;
   let method = 's_C';
   let pair = 0, level = 3, cap = 1.5, heat = false;
   let view = { cx: 0, cy: 0, k: 1 };      // world = (lon*COS, -lat); screen = (w - c) * k + size/2
@@ -245,6 +248,9 @@
   const sx = lon => (w2x(lon) - view.cx) * view.k + W / 2;
   const sy = lat => (w2y(lat) - view.cy) * view.k + H / 2;
   const css = () => getComputedStyle(document.documentElement);
+  // 진행 방향 위로(헤딩업): 지도 레이어는 회전시켜 그리고, 글자·마커는 같은 위치를 T()로 구해 똑바로 그린다.
+  const shiftPx = () => hu * H * 0.2;
+  const T = (x, y) => { const dx = x - W / 2, dy = y - H / 2, c = Math.cos(rot), s = Math.sin(rot); return [W / 2 + dx * c - dy * s, H / 2 + dx * s + dy * c + shiftPx()]; };
 
   function resize() {
     const r = wrap.getBoundingClientRect(); dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -281,6 +287,13 @@
     const c = css(), v = n => c.getPropertyValue(n).trim();
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = v('--map'); ctx.fillRect(0, 0, W, H);
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    { const hT = drive && drive.headUp ? 1 : 0; let moving = false;
+      hu += (hT - hu) * 0.2; if (Math.abs(hT - hu) < 0.01) hu = hT; else moving = true;
+      const tg = hT ? rotT : 0; let dr = tg - rot; dr = ((dr + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+      if (Math.abs(dr) > 0.003) { rot += dr * 0.2; moving = true; } else rot = tg;
+      if (moving) schedule();
+      const nn = $('north'); if (nn) { nn.hidden = hu < 0.05; nn.style.transform = 'rotate(' + rot + 'rad)'; } }
+    ctx.save(); ctx.translate(0, shiftPx()); ctx.translate(W / 2, H / 2); ctx.rotate(rot); ctx.translate(-W / 2, -H / 2);
     if (RELIEF && showRelief) {
       const x0 = sx(RBOUNDS.lon0), y0 = sy(RBOUNDS.lat1), w = (RBOUNDS.lon1 - RBOUNDS.lon0) * COS * view.k, h = (RBOUNDS.lat1 - RBOUNDS.lat0) * view.k;
       ctx.imageSmoothingEnabled = true; ctx.drawImage(RELIEF, x0, y0, w, h);
@@ -294,7 +307,8 @@
     const ramp = [v('--s0'), v('--s1'), v('--s2'), v('--s3'), v('--s4')];
     const z = Math.max(0.6, Math.min(1.8, view.k / 450));
     const bi = method === 's_C' ? 1 : 2;
-    const lon0 = (view.cx - W / 2 / view.k) / COS, lon1 = (view.cx + W / 2 / view.k) / COS, lat1 = -(view.cy - H / 2 / view.k), lat0 = -(view.cy + H / 2 / view.k);
+    const hw = hu > 0 || rot !== 0 ? Math.hypot(W, H) / 2 + H * 0.2 : W / 2, hh = hu > 0 || rot !== 0 ? hw : H / 2;
+    const lon0 = (view.cx - hw / view.k) / COS, lon1 = (view.cx + hw / view.k) / COS, lat1 = -(view.cy - hh / view.k), lat0 = -(view.cy + hh / view.k);
     const vis = it => it[4][2] >= lon0 && it[4][0] <= lon1 && it[4][3] >= lat0 && it[4][1] <= lat1;
     if (heat) {
       for (let b = 0; b < 5; b++) {
@@ -324,10 +338,11 @@
       ctx.strokeStyle = v('--fast'); ctx.lineWidth = 2.5; ctx.setLineDash([7, 6]); line(fast.segs); ctx.setLineDash([]);
     }
     }
-    if (pickA) { ctx.fillStyle = v('--accent'); ctx.beginPath(); ctx.arc(sx(pickA[0]), sy(pickA[1]), 8, 0, 7); ctx.fill(); }
-    if (ME && !(drive && drive.pos)) { ctx.fillStyle = '#1a73e8'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx(ME[0]), sy(ME[1]), 8, 0, 7); ctx.stroke(); ctx.fill(); }
+    ctx.restore();
+    if (pickA) { const [qx, qy] = T(sx(pickA[0]), sy(pickA[1])); ctx.fillStyle = v('--accent'); ctx.beginPath(); ctx.arc(qx, qy, 8, 0, 7); ctx.fill(); }
+    if (ME && !(drive && drive.pos)) { ctx.fillStyle = '#1a73e8'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; const [qx, qy] = T(sx(ME[0]), sy(ME[1])); ctx.beginPath(); ctx.arc(qx, qy, 8, 0, 7); ctx.stroke(); ctx.fill(); }
     if (drive && drive.pos) {
-      const x = sx(drive.pos[0]), y = sy(drive.pos[1]); ctx.save(); ctx.translate(x, y); ctx.rotate((drive.heading || 0) * Math.PI / 180);
+      const [x, y] = T(sx(drive.pos[0]), sy(drive.pos[1])); ctx.save(); ctx.translate(x, y); ctx.rotate((drive.heading || 0) * Math.PI / 180 + rot);
       ctx.fillStyle = '#1a73e8'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(9, 9); ctx.lineTo(0, 4); ctx.lineTo(-9, 9); ctx.closePath(); ctx.stroke(); ctx.fill(); ctx.restore();
     }
     drawLabels();
@@ -335,7 +350,7 @@
     if (cur) { const names = P.name.split(' → '), pts = [P.from_, P.to];
     ctx.font = '700 12px ' + v('--f-body'); ctx.textBaseline = 'middle';
     pts.forEach((p, i) => {
-      const x = sx(p[0]), y = sy(p[1]);
+      const [x, y] = T(sx(p[0]), sy(p[1]));
       ctx.fillStyle = v('--fg'); ctx.strokeStyle = v('--casing'); ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); ctx.stroke();
       const t = (i ? '도착 ' : '출발 ') + names[i], tw = ctx.measureText(t).width;
@@ -351,7 +366,7 @@
     for (const [nm, lon, lat, kind] of LABELS) {
       if (kind === 1 && z < 700) continue;
       if (kind === 0 && z < 260 && !['춘천','원주','강릉','속초','삼척','태백'].includes(nm)) continue;
-      const x = sx(lon), y = sy(lat); if (x < 0 || y < 0 || x > W || y > H) continue;
+      const [x, y] = T(sx(lon), sy(lat)); if (x < 0 || y < 0 || x > W || y > H) continue;
       ctx.font = (kind ? 'italic 500 11px ' : '700 12px ') + v('--f-body');
       ctx.lineWidth = 3.5; ctx.strokeStyle = v('--map'); ctx.strokeText(nm, x, y);
       ctx.fillStyle = kind ? v('--muted') : v('--fg'); ctx.fillText(nm, x, y);
@@ -431,7 +446,7 @@
   function stopDrive() {
     if (!drive) return; clearInterval(drive.timer); if (drive.watch != null) try { navigator.geolocation.clearWatch(drive.watch); } catch (_) {}
     try { speechSynthesis.cancel(); } catch (_) {} try { drive.wake && drive.wake.release(); } catch (_) {}
-    drive = null; $('drive').hidden = true; document.body.classList.remove('driving'); schedule();
+    drive = null; rotT = 0; $('drive').hidden = true; document.body.classList.remove('driving'); schedule();
   }
   function reroute(p) {
     const now = Date.now(); if (drive.lastRe && now - drive.lastRe < 10000) return; drive.lastRe = now;
@@ -452,13 +467,15 @@
     driveUI(m.text, fmtDist(dist), '남은 거리 ' + fmtDist(rem) + ' · 약 ' + eta + '분' + (drive.mode === 'sim' ? ' · 시뮬레이션' : ''));
     const th = [100, 300, 800].find(t => dist <= t);
     if (th && !drive.spoken.has(k + ':' + th)) { [100, 300, 800].filter(t => t >= th).forEach(t => drive.spoken.add(k + ':' + t)); say(k === 0 ? m.text : (th === 100 ? '곧 ' : fmtDist(dist) + ' 앞 ') + m.text); }
+    { const a0 = posAlong(R, drive.s), b0 = posAlong(R, Math.min(R.total, drive.s + 40));
+      if (R.total - drive.s > 45) { const hd = pr.d < 60 || drive.heading == null ? bearing(a0, b0) : drive.heading; rotT = -hd * Math.PI / 180; } }
     view.cx = p[0] * COS; view.cy = -p[1]; schedule();
   }
   function startDrive(mode) {
     const rs = getSet(cur), R = rs && (rs[effective()] || rs[0]); if (!R || !R.poly) return;
     stopDrive(); $('toast').hidden = true;
-    drive = { route: R, s: 0, pos: R.poly[0], heading: 0, off: 0, spoken: new Set(), voice: $('dvVoice').checked, mode, first: true, mult: 1 };
-    document.body.classList.add('driving'); $('drawer').classList.remove('open');
+    drive = { route: R, s: 0, pos: R.poly[0], heading: 0, off: 0, spoken: new Set(), voice: $('dvVoice').checked, mode, first: true, mult: 1, headUp: true };
+    $('dvRot').textContent = '북쪽 고정'; document.body.classList.add('driving'); $('drawer').classList.remove('open');
     $('drive').hidden = false; $('dvSpeed').hidden = mode !== 'sim'; view.k = 4500; view.cx = R.poly[0][0] * COS; view.cy = -R.poly[0][1];
     try { navigator.wakeLock && navigator.wakeLock.request('screen').then(w => { if (drive) drive.wake = w; }, () => {}); } catch (_) {}
     driveUI(R.man[0].text, '', '남은 거리 ' + fmtDist(R.total)); say('주행 안내를 시작합니다. ' + R.man[0].text);
@@ -473,6 +490,7 @@
   $('btnGo').addEventListener('click', () => startDrive('gps'));
   $('goSim').addEventListener('click', () => startDrive('sim'));
   $('dvStop').addEventListener('click', stopDrive);
+  $('dvRot').addEventListener('click', () => { if (!drive) return; drive.headUp = !drive.headUp; $('dvRot').textContent = drive.headUp ? '북쪽 고정' : '진행 방향'; schedule(); });
   $('dvVoice').addEventListener('change', e => { if (drive) drive.voice = e.target.checked; if (!e.target.checked) try { speechSynthesis.cancel(); } catch (_) {} });
   $('dvSpeed').addEventListener('click', () => { if (!drive) return; const c = [1, 3, 8, 16, 32]; drive.mult = c[(c.indexOf(drive.mult) + 1) % c.length]; $('dvSpeed').textContent = '시뮬 x' + drive.mult; });
 
@@ -675,7 +693,7 @@
   cv.addEventListener('pointermove', e => {
     if (!ptrs.has(e.pointerId)) return;
     const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    if (ptrs.size === 1) { view.cx -= (e.clientX - prev[0]) / view.k; view.cy -= (e.clientY - prev[1]) / view.k; }
+    if (ptrs.size === 1) { if (drive) return; view.cx -= (e.clientX - prev[0]) / view.k; view.cy -= (e.clientY - prev[1]) / view.k; }
     else if (ptrs.size === 2) {
       const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
       if (last) zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / last); last = d;
@@ -683,6 +701,7 @@
     schedule();
   });
   function zoomAt(px, py, f) {
+    if (drive && drive.pos) { view.k = Math.max(800, Math.min(60000, view.k * f)); schedule(); return; }   // 주행 중에는 내 위치 기준으로만 확대·축소
     const r = cv.getBoundingClientRect(), x = px - r.left, y = py - r.top;
     const wx = (x - W / 2) / view.k + view.cx, wy = (y - H / 2) / view.k + view.cy;
     view.k = Math.max(60, Math.min(60000, view.k * f));
