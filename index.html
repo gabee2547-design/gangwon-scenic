@@ -661,7 +661,7 @@
     if (!all.length) { cur = null; setHint('두 지점을 잇는 경로를 찾지 못했습니다.', true); schedule(); return; }
     const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
     fitTo([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
-    $('btnGo').hidden = false; $('btnClear').hidden = false; setHint('경로 준비됨 · 설정에서 경치 우선도를 바꿀 수 있습니다'); update();
+    $('btnGo').hidden = false; $('btnClear').hidden = false; setHint('출발 ' + a[1].toFixed(5) + ', ' + a[0].toFixed(5) + '  →  도착 ' + b[1].toFixed(5) + ', ' + b[0].toFixed(5)); update();
   }
   function pickPoint(px, py) {
     const [lon, lat] = screenToLonLat(px, py), sn = snap(lon, lat);
