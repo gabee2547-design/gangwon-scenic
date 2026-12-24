@@ -464,12 +464,21 @@
     if (rem < 30) { driveUI('목적지에 도착했습니다', '', '안내를 종료합니다.'); say('목적지에 도착했습니다'); clearInterval(drive.timer); if (drive.watch != null) try { navigator.geolocation.clearWatch(drive.watch); } catch (_) {} schedule(); return; }
     let k = R.man.findIndex(m => m.d > drive.s + 15); if (k < 0) k = R.man.length - 1;
     const m = R.man[k], dist = m.d - drive.s, eta = Math.max(1, Math.round(R.min * rem / R.total));
-    driveUI(m.text, fmtDist(dist), '남은 거리 ' + fmtDist(rem) + ' · 약 ' + eta + '분' + (drive.mode === 'sim' ? ' · 시뮬레이션' : ''));
+    driveUI(m.text, fmtDist(dist), '남은 거리 ' + fmtDist(rem) + ' · 약 ' + eta + '분' + (drive.mode === 'sim' ? ' · 시뮬레이션' : '') + (drive.dr ? ' · GPS 끊김, 추정 위치' : ''));
     const th = [100, 300, 800].find(t => dist <= t);
     if (th && !drive.spoken.has(k + ':' + th)) { [100, 300, 800].filter(t => t >= th).forEach(t => drive.spoken.add(k + ':' + t)); say(k === 0 ? m.text : (th === 100 ? '곧 ' : fmtDist(dist) + ' 앞 ') + m.text); }
     { const a0 = posAlong(R, drive.s), b0 = posAlong(R, Math.min(R.total, drive.s + 40));
       if (R.total - drive.s > 45) { const hd = pr.d < 60 || drive.heading == null ? bearing(a0, b0) : drive.heading; rotT = -hd * Math.PI / 180; } }
     view.cx = p[0] * COS; view.cy = -p[1]; schedule();
+  }
+  function driveFix(pos) {
+    if (!drive) return; const now = Date.now(), p = [pos.coords.longitude, pos.coords.latitude], R = drive.route;
+    if (drive.dr) { const q = project(R, p, drive.s); if (q.d < 80) drive.s = Math.max(0, q.s - 1); }   // 추정 위치가 실제보다 앞서 있으면 되돌린다
+    const q2 = project(R, p, drive.s); let v = pos.coords.speed;
+    if (!(v >= 0) && drive.lastFix) { const dt = (now - drive.lastFix) / 1000; if (dt > 0.5 && dt < 6) v = Math.max(0, (q2.s - (drive.lastS == null ? q2.s : drive.lastS)) / dt); }
+    if (v >= 0) drive.speed = drive.speed == null ? v : drive.speed * 0.5 + v * 0.5;
+    drive.lastFix = now; drive.lastS = q2.s; drive.dr = false; drive.gps = true;
+    driveUpdate(p, pos.coords.heading);
   }
   function startDrive(mode) {
     const rs = getSet(cur), R = rs && (rs[effective()] || rs[0]); if (!R || !R.poly) return;
@@ -483,8 +492,15 @@
     else {
       const fail = msg => { if (drive && drive.mode === 'gps') driveUI('GPS를 사용할 수 없습니다', '', msg + ' 시뮬레이션으로 안내를 시험해 볼 수 있습니다.'); };
       if (!navigator.geolocation) return fail('이 기기에서 위치를 지원하지 않습니다.');
-      drive.watch = navigator.geolocation.watchPosition(pos => { if (drive) { drive.gps = true; driveUpdate([pos.coords.longitude, pos.coords.latitude], pos.coords.heading); } }, err => fail(err.code === 1 ? '위치 권한이 막혀 있습니다(이 화면에서는 허용되지 않을 수 있습니다).' : '위치를 가져오지 못했습니다.'), { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+      drive.watch = navigator.geolocation.watchPosition(pos => driveFix(pos), err => fail(err.code === 1 ? '위치 권한이 막혀 있습니다(이 화면에서는 허용되지 않을 수 있습니다).' : '위치를 가져오지 못했습니다.'), { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
       setTimeout(() => { if (drive && drive.mode === 'gps' && !drive.gps) fail('10초 안에 위치를 받지 못했습니다.'); }, 10000);
+      // 터널 등에서 GPS가 끊기면 마지막 속도로 경로를 따라 위치를 추정한다(신호가 돌아오면 실제 위치로 맞춘다).
+      drive.timer = setInterval(() => {
+        const D = drive; if (!D || !D.lastFix) return; const gap = (Date.now() - D.lastFix) / 1000;
+        if (gap < 2.5 || gap > 900 || !(D.speed > 1.5)) return;
+        D.s = Math.min(D.route.total, D.s + D.speed * (D.dr ? 0.5 : gap)); D.dr = true;
+        const a = posAlong(D.route, D.s), b = posAlong(D.route, D.s + 15); driveUpdate(a, bearing(a, b));
+      }, 500);
     }
   }
   $('btnGo').addEventListener('click', () => startDrive('gps'));
