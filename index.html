@@ -164,6 +164,7 @@
 
   <div class="side" id="drawer">
     <button type="button" id="menuClose">닫기</button>
+    <div id="ver" style="font-size:12px;color:var(--muted);padding:6px 4px 0"></div>
     <div class="legend">
       <div class="row"><span class="sw"></span> 빠른 길(점선) <span style="color:var(--muted)">·</span> 경치 길은 구간 점수로 색칠</div>
       <div class="row" id="roadkey"><span><b class="rk" style="background:var(--c101)"></b>고속도로</span><span><b class="rk" style="background:var(--c103)"></b>국도</span><span><b class="rk" style="background:var(--c105)"></b>지방도</span><span><b class="rk" style="background:var(--c107)"></b>시군도</span></div>
@@ -737,10 +738,11 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', schedule);
   new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-  fetch('data/highways.json').then(r => r.json()).then(h => { HW = h; schedule(); }).catch(() => {});
-  fetch('data/relief.png').then(r => r.blob()).then(b => createImageBitmap(b)).then(im => { RELIEF = im; schedule(); }).catch(() => {});
-  Promise.all(['data/graph.json', 'data/coast.json', 'data/boundary.json', 'data/relief.json'].map(u => fetch(u).then(r => r.json()))).then(([g, c, bd, rb]) => {
-    GR = g; COAST = c; BOUND = bd; RBOUNDS = rb; ROUTES = PRESETS;
+  const DV = '?v=20261224a';
+  fetch('data/highways.json' + DV).then(r => r.json()).then(h => { HW = h; schedule(); }).catch(() => {});
+  fetch('data/relief.png' + DV).then(r => r.blob()).then(b => createImageBitmap(b)).then(im => { RELIEF = im; schedule(); }).catch(() => {});
+  Promise.all(['data/graph.json', 'data/coast.json', 'data/boundary.json', 'data/relief.json'].map(u => fetch(u + DV).then(r => r.json()))).then(([g, c, bd, rb]) => {
+    GR = g; $('ver').textContent = '데이터 ' + DV.slice(3) + ' · 회전금지 ' + (g.turns || []).length + '건'; COAST = c; BOUND = bd; RBOUNDS = rb; ROUTES = PRESETS;
     NET = g.edges.map(e => { const f = e[15]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); y0 = Math.min(y0, f[i + 1]); y1 = Math.max(y1, f[i + 1]); } return [e[6], e[12], e[13], f, [x0 / 1e5, y0 / 1e5, x1 / 1e5, y1 / 1e5]]; });
     resize(); fitTo([127.0, 37.0, 129.45, 38.65], true); syncMe();
   }).catch(() => { $('toast').hidden = false; $('toast').textContent = '데이터를 불러오지 못했습니다. 페이지를 새로고침해 주세요.'; });
