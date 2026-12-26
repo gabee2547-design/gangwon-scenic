@@ -292,6 +292,7 @@
       hu += (hT - hu) * 0.2; if (Math.abs(hT - hu) < 0.01) hu = hT; else moving = true;
       const tg = hT ? rotT : 0; let dr = tg - rot; dr = ((dr + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
       if (Math.abs(dr) > 0.003) { rot += dr * 0.2; moving = true; } else rot = tg;
+      if (drive && drive.kT && Math.abs(Math.log(drive.kT / view.k)) > 0.01) { view.k *= Math.pow(drive.kT / view.k, 0.15); moving = true; }
       if (moving) schedule();
       const nn = $('north'); if (nn) { nn.hidden = hu < 0.05; nn.style.transform = 'rotate(' + rot + 'rad)'; } }
     ctx.save(); ctx.translate(0, shiftPx()); ctx.translate(W / 2, H / 2); ctx.rotate(rot); ctx.translate(-W / 2, -H / 2);
@@ -470,7 +471,13 @@
     if (th && !drive.spoken.has(k + ':' + th)) { [100, 300, 800].filter(t => t >= th).forEach(t => drive.spoken.add(k + ':' + t)); say(k === 0 ? m.text : (th === 100 ? '곧 ' : fmtDist(dist) + ' 앞 ') + m.text); }
     { const a0 = posAlong(R, drive.s), b0 = posAlong(R, Math.min(R.total, drive.s + 40));
       if (R.total - drive.s > 45) { const hd = pr.d < 60 || drive.heading == null ? bearing(a0, b0) : drive.heading; rotT = -hd * Math.PI / 180; } }
+    drive.zs = drive.mode === 'sim' ? 14 : (drive.speed || 0); drive.zn = dist < 250 ? 0.6 : 1; driveZoom();
     view.cx = p[0] * COS; view.cy = -p[1]; schedule();
+  }
+  // 주행 중 확대 수준: 속도가 빠를수록 앞길을 더 멀리(화면 높이 약 1.2~3km), 안내 지점 250m 안이면 더 가깝게(x0.6). 확대·축소 버튼은 배율만 바꾼다.
+  function driveZoom() {
+    if (!drive) return; const km = Math.max(0.8, Math.min(3, 1.2 + drive.zs * 3.6 * 0.018)) * drive.zn;
+    drive.kT = Math.max(800, Math.min(60000, (H / (km / 111)) * drive.zoomMul));
   }
   function driveFix(pos) {
     if (!drive) return; const now = Date.now(), p = [pos.coords.longitude, pos.coords.latitude], R = drive.route;
@@ -486,7 +493,7 @@
     stopDrive(); $('toast').hidden = true;
     drive = { route: R, s: 0, pos: R.poly[0], heading: 0, off: 0, spoken: new Set(), voice: $('dvVoice').checked, mode, first: true, mult: 1, headUp: true };
     $('dvRot').textContent = '북쪽 고정'; document.body.classList.add('driving'); $('drawer').classList.remove('open');
-    $('drive').hidden = false; $('dvSpeed').hidden = mode !== 'sim'; view.k = 4500; view.cx = R.poly[0][0] * COS; view.cy = -R.poly[0][1];
+    $('drive').hidden = false; $('dvSpeed').hidden = mode !== 'sim'; drive.zoomMul = 1; drive.zs = 0; drive.zn = 1; driveZoom(); view.cx = R.poly[0][0] * COS; view.cy = -R.poly[0][1];
     try { navigator.wakeLock && navigator.wakeLock.request('screen').then(w => { if (drive) drive.wake = w; }, () => {}); } catch (_) {}
     driveUI(R.man[0].text, '', '남은 거리 ' + fmtDist(R.total)); say('주행 안내를 시작합니다. ' + R.man[0].text);
     if (mode === 'sim') drive.timer = setInterval(() => { const D = drive; if (!D) return; D.s += 14 * D.mult * 0.25; const a = posAlong(D.route, D.s), b = posAlong(D.route, D.s + 15); driveUpdate(a, bearing(a, b)); }, 250);
@@ -718,7 +725,7 @@
     schedule();
   });
   function zoomAt(px, py, f) {
-    if (drive && drive.pos) { view.k = Math.max(800, Math.min(60000, view.k * f)); schedule(); return; }   // 주행 중에는 내 위치 기준으로만 확대·축소
+    if (drive && drive.pos) { drive.zoomMul = Math.max(0.25, Math.min(6, drive.zoomMul * f)); driveZoom(); schedule(); return; }   // 주행 중에는 내 위치 기준으로만 확대·축소
     const r = cv.getBoundingClientRect(), x = px - r.left, y = py - r.top;
     const wx = (x - W / 2) / view.k + view.cx, wy = (y - H / 2) / view.k + view.cy;
     view.k = Math.max(60, Math.min(60000, view.k * f));
