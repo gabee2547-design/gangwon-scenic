@@ -208,7 +208,6 @@
             <option value="s_old">기존 (도로 등급 + 거리)</option>
           </select>
         </div>
-        <label class="check" for="relief" style="justify-content:flex-start"><input id="relief" type="checkbox" checked> 배경 지형(음영)</label>
         <label class="check" for="heat" style="justify-content:flex-start"><input id="heat" type="checkbox"> 도로망 전체의 경치 점수 보기</label>
       </div>
     </section>
@@ -227,8 +226,8 @@
     </section>
 
     <section class="card" id="satCard">
-      <h2>위성 배경 (브이월드)</h2>
-      <label class="check" for="sat" style="justify-content:flex-start"><input id="sat" type="checkbox"> 위성 지도 배경 켜기</label>
+      <h2>배경 지도 (브이월드)</h2>
+      <div id="mapSel" style="display:flex;gap:8px"><label class="check" style="flex:1;justify-content:center;min-height:44px;border:1px solid var(--line);border-radius:8px"><input type="radio" name="mm" value="base"> 일반지도</label><label class="check" style="flex:1;justify-content:center;min-height:44px;border:1px solid var(--line);border-radius:8px"><input type="radio" name="mm" value="sat"> 위성지도</label></div>
       <label for="vkey" style="display:block;margin:10px 0 4px;font-weight:500">브이월드 인증키</label>
       <input id="vkey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="인증키 붙여넣기">
       <button type="button" id="vsave" class="gobtn" style="width:100%;margin-top:8px;min-height:44px">저장</button>
@@ -271,16 +270,17 @@
   const sy = lat => (w2y(lat) - view.cy) * view.k + H / 2;
   const css = () => getComputedStyle(document.documentElement);
   // ---- 브이월드 위성 배경(선택): 키는 이 기기의 localStorage에만 저장한다 ----
-  const VW_URL = (key, z, x, y) => 'https://api.vworld.kr/req/wmts/1.0.0/' + encodeURIComponent(key) + '/Satellite/' + z + '/' + y + '/' + x + '.jpeg';
-  let vKey = '', satWant = false, tileOk = 0, tileFail = 0, tileLoading = 0; const TILES = new Map();
-  try { vKey = localStorage.getItem('vworldKey') || ''; satWant = localStorage.getItem('satOn') === '1'; } catch (_) {}
-  const satOn = () => satWant && vKey.length >= 8;
+  let mapMode = 'base';
+  const VW_URL = (key, z, x, y) => 'https://api.vworld.kr/req/wmts/1.0.0/' + encodeURIComponent(key) + (mapMode === 'sat' ? '/Satellite/' : '/Base/') + z + '/' + y + '/' + x + (mapMode === 'sat' ? '.jpeg' : '.png');
+  let vKey = '', tileOk = 0, tileFail = 0, tileLoading = 0; const TILES = new Map();
+  try { vKey = localStorage.getItem('vworldKey') || ''; mapMode = localStorage.getItem('mapMode') || (localStorage.getItem('satOn') === '1' ? 'sat' : 'base'); } catch (_) {}
+  const satOn = () => vKey.length >= 8;
   function satStat() {
     const e = $('satStat'); if (!e) return;
-    e.textContent = !satWant ? '꺼져 있음' : vKey.length < 8 ? '키를 입력하고 저장해 주세요.' : tileOk ? '정상 · 타일 ' + tileOk + '장 받음' + (tileFail ? ' (실패 ' + tileFail + ')' : '') : tileFail >= 4 ? '타일을 받지 못했습니다. 키가 맞는지, 키에 서비스 주소(…github.io)가 등록돼 있는지 확인해 주세요.' : '불러오는 중…';
+    e.textContent = vKey.length < 8 ? '키를 입력하면 지도가 나옵니다. (지금은 단색 배경)' : tileOk ? '정상 · 타일 ' + tileOk + '장 받음' + (tileFail ? ' (실패 ' + tileFail + ')' : '') : tileFail >= 4 ? '타일을 받지 못했습니다. 키가 맞는지, 키에 서비스 주소(…github.io)가 등록돼 있는지 확인해 주세요.' : '불러오는 중…';
   }
   function tileImg(z, x, y) {
-    const k = z + '/' + x + '/' + y; let t = TILES.get(k); if (t) { TILES.delete(k); TILES.set(k, t); return t; }
+    const k = mapMode + z + '/' + x + '/' + y; let t = TILES.get(k); if (t) { TILES.delete(k); TILES.set(k, t); return t; }
     if (tileLoading >= 16) return null;
     t = { img: new Image(), ok: false }; tileLoading++;
     t.img.onload = () => { t.ok = true; tileLoading--; tileOk++; satStat(); schedule(); };
@@ -348,19 +348,15 @@
       if (moving) schedule();
       const nn = $('north'); if (nn) { nn.hidden = hu < 0.05; nn.style.transform = 'rotate(' + rot + 'rad)'; } }
     ctx.save(); ctx.translate(0, shiftPx()); ctx.translate(W / 2, H / 2); ctx.rotate(rot); ctx.translate(-W / 2, -H / 2);
-    if (RELIEF && showRelief) {
-      const x0 = sx(RBOUNDS.lon0), y0 = sy(RBOUNDS.lat1), w = (RBOUNDS.lon1 - RBOUNDS.lon0) * COS * view.k, h = (RBOUNDS.lat1 - RBOUNDS.lat0) * view.k;
-      ctx.imageSmoothingEnabled = true; ctx.drawImage(RELIEF, x0, y0, w, h);
-    }
     if (satOn()) { const rotd = hu > 0 || rot !== 0, w0 = rotd ? Math.hypot(W, H) / 2 + H * 0.2 : W / 2; drawSat(w0, rotd ? w0 : H / 2); }
     { const at = $('attr'); if (at) at.hidden = !satOn(); }
     // coast
-    if (!(RELIEF && showRelief)) { ctx.strokeStyle = v('--coast'); ctx.lineWidth = 2; ctx.beginPath();
+    if (!satOn()) { ctx.strokeStyle = v('--coast'); ctx.lineWidth = 2; ctx.beginPath();
     COAST.forEach(f => strokeFlat(f)); ctx.stroke(); }
     // province boundary
     ctx.strokeStyle = v('--muted'); ctx.lineWidth = 1.2; ctx.setLineDash([6, 4]); ctx.beginPath(); BOUND.forEach(f => strokeFlat(f)); ctx.stroke(); ctx.setLineDash([]);
     // network
-    const SAT = satOn(); if (SAT) ctx.globalAlpha = 0.55;
+    const SAT = satOn(); if (SAT) ctx.globalAlpha = mapMode === 'sat' ? 0.55 : 0.85;
     const ramp = [v('--s0'), v('--s1'), v('--s2'), v('--s3'), v('--s4')];
     const z = Math.max(0.6, Math.min(1.8, view.k / 450));
     const bi = method === 's_C' ? 1 : 2;
@@ -763,12 +759,11 @@
   $('btnMenu').addEventListener('click', () => $('drawer').classList.toggle('open'));
   $('menuClose').addEventListener('click', () => $('drawer').classList.remove('open'));
   $('chip').addEventListener('click', () => $('drawer').classList.add('open'));
-  $('sat').checked = satWant; $('vkey').value = vKey; satStat();
-  $('sat').addEventListener('change', e => { satWant = e.target.checked; try { localStorage.setItem('satOn', satWant ? '1' : '0'); } catch (_) {} satStat(); schedule(); });
+  document.querySelectorAll('input[name=mm]').forEach(r => { r.checked = r.value === mapMode; r.addEventListener('change', () => { if (!r.checked) return; mapMode = r.value; TILES.clear(); tileOk = tileFail = tileLoading = 0; try { localStorage.setItem('mapMode', mapMode); } catch (_) {} satStat(); schedule(); }); });
+  $('vkey').value = vKey; satStat();
   $('vsave').addEventListener('click', () => {
     vKey = $('vkey').value.trim(); TILES.clear(); tileOk = tileFail = tileLoading = 0;
     try { localStorage.setItem('vworldKey', vKey); } catch (_) {}
-    if (vKey) { satWant = true; $('sat').checked = true; try { localStorage.setItem('satOn', '1'); } catch (_) {} }
     satStat(); schedule();
   });
 
@@ -803,7 +798,6 @@
   $('lvl').addEventListener('input', e => { level = +e.target.value; update(); });
   $('cap').addEventListener('change', e => { cap = +e.target.value; update(); });
   $('method').addEventListener('change', e => { method = e.target.value; update(); });
-  $('relief').addEventListener('change', e => { showRelief = e.target.checked; schedule(); });
   $('heat').addEventListener('change', e => { heat = e.target.checked; schedule(); });
   new ResizeObserver(resize).observe(wrap);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', schedule);
@@ -811,9 +805,8 @@
 
   const DV = '?v=20261224a';
   fetch('data/highways.json' + DV).then(r => r.json()).then(h => { HW = h; schedule(); }).catch(() => {});
-  fetch('data/relief.png' + DV).then(r => r.blob()).then(b => createImageBitmap(b)).then(im => { RELIEF = im; schedule(); }).catch(() => {});
   Promise.all(['data/graph.json', 'data/coast.json', 'data/boundary.json', 'data/relief.json'].map(u => fetch(u + DV).then(r => r.json()))).then(([g, c, bd, rb]) => {
-    GR = g; $('ver').textContent = '데이터 ' + DV.slice(3) + ' · 회전금지 ' + (g.turns || []).length + '건 · 화면 1228a'; COAST = c; BOUND = bd; RBOUNDS = rb; ROUTES = PRESETS;
+    GR = g; $('ver').textContent = '데이터 ' + DV.slice(3) + ' · 회전금지 ' + (g.turns || []).length + '건 · 화면 1228b'; COAST = c; BOUND = bd; RBOUNDS = rb; ROUTES = PRESETS;
     NET = g.edges.map(e => { const f = e[15]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); y0 = Math.min(y0, f[i + 1]); y1 = Math.max(y1, f[i + 1]); } return [e[6], e[12], e[13], f, [x0 / 1e5, y0 / 1e5, x1 / 1e5, y1 / 1e5]]; });
     resize(); fitTo([127.0, 37.0, 129.45, 38.65], true); syncMe();
   }).catch(() => { $('toast').hidden = false; $('toast').textContent = '데이터를 불러오지 못했습니다. 페이지를 새로고침해 주세요.'; });
