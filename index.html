@@ -138,6 +138,8 @@
   #dvText { font-size: 22px; } #dvDist { font-size: 28px; }
   .dvbtns button { min-height: 40px; padding: 6px 14px; }
   .driving #bar, .driving #chip { display: none; }
+  #attr { position: absolute; left: 50%; transform: translateX(-50%); bottom: 4px; font: 500 11px var(--f-body); color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; z-index: 3; }
+  #vkey { width: 100%; min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: 13px ui-monospace, Menlo, monospace; }
   #north { position: absolute; top: 10px; right: max(10px, env(safe-area-inset-right)); width: 44px; height: 44px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font: 700 13px var(--f-num); color: var(--fg); z-index: 3; pointer-events: none; }
   #north::before { content: ''; position: absolute; top: -1px; left: 50%; margin-left: -5px; border: 5px solid transparent; border-bottom: 8px solid #d9382b; border-top: 0; }
 </style>
@@ -153,6 +155,7 @@
     <div class="zoom"><button id="zin" aria-label="확대">+</button><button id="zout" aria-label="축소">−</button></div>
     <div id="bar"><button type="button" class="pill" id="btnMe" aria-pressed="true">내 위치에서 출발</button><div class="pill" id="hint"></div><button type="button" class="pill" id="btnGo" hidden>안내 시작</button><button type="button" class="pill" id="btnClear" hidden>지우기</button><button type="button" class="pill" id="btnMenu">설정</button></div>
     <div id="chip" hidden></div>
+    <div id="attr" hidden>© 브이월드(국토교통부)</div>
     <div id="north" hidden><span>N</span></div>
     <div class="toast" id="toast" hidden></div>
     <div class="drive" id="drive" hidden>
@@ -215,6 +218,16 @@
       </div>
     </section>
 
+    <section class="card" id="satCard">
+      <h2>위성 배경 (브이월드)</h2>
+      <label class="check" for="sat" style="justify-content:flex-start"><input id="sat" type="checkbox"> 위성 지도 배경 켜기</label>
+      <label for="vkey" style="display:block;margin:10px 0 4px;font-weight:500">브이월드 인증키</label>
+      <input id="vkey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="인증키 붙여넣기">
+      <button type="button" id="vsave" class="gobtn" style="width:100%;margin-top:8px;min-height:44px">저장</button>
+      <div id="satStat" style="font-size:12px;color:var(--muted);margin-top:8px"></div>
+      <div style="font-size:12px;color:var(--muted);margin-top:6px">키는 이 기기에만 저장됩니다. 위성 이미지는 데이터를 많이 쓰니 와이파이를 권장합니다.</div>
+    </section>
+
     <section class="card" id="exportCard">
       <h2>내비 앱으로 보내기</h2>
       <p id="exInfo" style="margin:0 0 10px;font-size:12px;color:var(--muted)"></p>
@@ -249,6 +262,37 @@
   const sx = lon => (w2x(lon) - view.cx) * view.k + W / 2;
   const sy = lat => (w2y(lat) - view.cy) * view.k + H / 2;
   const css = () => getComputedStyle(document.documentElement);
+  // ---- 브이월드 위성 배경(선택): 키는 이 기기의 localStorage에만 저장한다 ----
+  const VW_URL = (key, z, x, y) => 'https://api.vworld.kr/req/wmts/1.0.0/' + encodeURIComponent(key) + '/Satellite/' + z + '/' + y + '/' + x + '.jpeg';
+  let vKey = '', satWant = false, tileOk = 0, tileFail = 0, tileLoading = 0; const TILES = new Map();
+  try { vKey = localStorage.getItem('vworldKey') || ''; satWant = localStorage.getItem('satOn') === '1'; } catch (_) {}
+  const satOn = () => satWant && vKey.length >= 8;
+  function satStat() {
+    const e = $('satStat'); if (!e) return;
+    e.textContent = !satWant ? '꺼져 있음' : vKey.length < 8 ? '키를 입력하고 저장해 주세요.' : tileOk ? '정상 · 타일 ' + tileOk + '장 받음' + (tileFail ? ' (실패 ' + tileFail + ')' : '') : tileFail >= 4 ? '타일을 받지 못했습니다. 키가 맞는지, 키에 서비스 주소(…github.io)가 등록돼 있는지 확인해 주세요.' : '불러오는 중…';
+  }
+  function tileImg(z, x, y) {
+    const k = z + '/' + x + '/' + y; let t = TILES.get(k); if (t) { TILES.delete(k); TILES.set(k, t); return t; }
+    if (tileLoading >= 16) return null;
+    t = { img: new Image(), ok: false }; tileLoading++;
+    t.img.onload = () => { t.ok = true; tileLoading--; tileOk++; satStat(); schedule(); };
+    t.img.onerror = () => { tileLoading--; tileFail++; satStat(); };
+    t.img.src = VW_URL(vKey, z, x, y); TILES.set(k, t);
+    if (TILES.size > 300) TILES.delete(TILES.keys().next().value);
+    return t;
+  }
+  function drawSat(hw, hh) {
+    const lonA = (view.cx - hw / view.k) / COS, lonB = (view.cx + hw / view.k) / COS, latT = -(view.cy - hh / view.k), latB = -(view.cy + hh / view.k);
+    const z = Math.max(6, Math.min(18, Math.round(Math.log2(360 * view.k * COS * Math.min(dpr, 2) / 256)))), n = 2 ** z;
+    const tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+    const x0 = Math.max(0, tx(lonA)), x1 = Math.min(n - 1, tx(lonB)), y0 = Math.max(0, ty(latT)), y1 = Math.min(n - 1, ty(latB));
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 90) return;
+    const lonOf = x => x / n * 360 - 180, latOf = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const t = tileImg(z, x, y); if (!t || !t.ok) continue;
+      const X0 = sx(lonOf(x)), X1 = sx(lonOf(x + 1)), Y0 = sy(latOf(y)), Y1 = sy(latOf(y + 1)); ctx.drawImage(t.img, X0, Y0, X1 - X0 + 0.6, Y1 - Y0 + 0.6);
+    }
+  }
   // 진행 방향 위로(헤딩업): 지도 레이어는 회전시켜 그리고, 글자·마커는 같은 위치를 T()로 구해 똑바로 그린다.
   const shiftPx = () => hu * H * 0.2;
   const T = (x, y) => { const dx = x - W / 2, dy = y - H / 2, c = Math.cos(rot), s = Math.sin(rot); return [W / 2 + dx * c - dy * s, H / 2 + dx * s + dy * c + shiftPx()]; };
@@ -300,12 +344,15 @@
       const x0 = sx(RBOUNDS.lon0), y0 = sy(RBOUNDS.lat1), w = (RBOUNDS.lon1 - RBOUNDS.lon0) * COS * view.k, h = (RBOUNDS.lat1 - RBOUNDS.lat0) * view.k;
       ctx.imageSmoothingEnabled = true; ctx.drawImage(RELIEF, x0, y0, w, h);
     }
+    if (satOn()) { const rotd = hu > 0 || rot !== 0, w0 = rotd ? Math.hypot(W, H) / 2 + H * 0.2 : W / 2; drawSat(w0, rotd ? w0 : H / 2); }
+    { const at = $('attr'); if (at) at.hidden = !satOn(); }
     // coast
     if (!(RELIEF && showRelief)) { ctx.strokeStyle = v('--coast'); ctx.lineWidth = 2; ctx.beginPath();
     COAST.forEach(f => strokeFlat(f)); ctx.stroke(); }
     // province boundary
     ctx.strokeStyle = v('--muted'); ctx.lineWidth = 1.2; ctx.setLineDash([6, 4]); ctx.beginPath(); BOUND.forEach(f => strokeFlat(f)); ctx.stroke(); ctx.setLineDash([]);
     // network
+    const SAT = satOn(); if (SAT) ctx.globalAlpha = 0.55;
     const ramp = [v('--s0'), v('--s1'), v('--s2'), v('--s3'), v('--s4')];
     const z = Math.max(0.6, Math.min(1.8, view.k / 450));
     const bi = method === 's_C' ? 1 : 2;
@@ -328,12 +375,13 @@
       for (const f of HW) strokeFlat(f, 1e5); ctx.stroke();
     }
     // routes
+    ctx.globalAlpha = 1;
     const P = cur, rs = cur ? getSet(P) : null, fast = rs && rs[0], sc = rs && rs[effective()];
     if (cur) {
     const line = (segs, width) => { ctx.beginPath(); segs.forEach(s => { s[1].forEach((p, i) => i ? ctx.lineTo(sx(p[0]), sy(p[1])) : ctx.moveTo(sx(p[0]), sy(p[1]))); }); ctx.stroke(); };
-    ctx.strokeStyle = v('--casing'); ctx.lineWidth = 8; ctx.setLineDash([]); line(sc.segs);
+    ctx.strokeStyle = v('--casing'); ctx.lineWidth = SAT ? 11 : 8; ctx.setLineDash([]); line(sc.segs);
     for (const s of sc.segs) {
-      ctx.strokeStyle = ramp[s[0]]; ctx.lineWidth = 5; ctx.beginPath();
+      ctx.strokeStyle = ramp[s[0]]; ctx.lineWidth = SAT ? 6 : 5; ctx.beginPath();
       s[1].forEach((p, i) => i ? ctx.lineTo(sx(p[0]), sy(p[1])) : ctx.moveTo(sx(p[0]), sy(p[1]))); ctx.stroke();
     }
     if (sc !== fast) {
@@ -707,6 +755,14 @@
   $('btnMenu').addEventListener('click', () => $('drawer').classList.toggle('open'));
   $('menuClose').addEventListener('click', () => $('drawer').classList.remove('open'));
   $('chip').addEventListener('click', () => $('drawer').classList.add('open'));
+  $('sat').checked = satWant; $('vkey').value = vKey; satStat();
+  $('sat').addEventListener('change', e => { satWant = e.target.checked; try { localStorage.setItem('satOn', satWant ? '1' : '0'); } catch (_) {} satStat(); schedule(); });
+  $('vsave').addEventListener('click', () => {
+    vKey = $('vkey').value.trim(); TILES.clear(); tileOk = tileFail = tileLoading = 0;
+    try { localStorage.setItem('vworldKey', vKey); } catch (_) {}
+    if (vKey) { satWant = true; $('sat').checked = true; try { localStorage.setItem('satOn', '1'); } catch (_) {} }
+    satStat(); schedule();
+  });
 
   // pan / zoom
   const ptrs = new Map(); let last = null;
