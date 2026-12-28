@@ -138,6 +138,14 @@
   #dvText { font-size: 22px; } #dvDist { font-size: 28px; }
   .dvbtns button { min-height: 40px; padding: 6px 14px; }
   .driving #bar, .driving #chip { display: none; }
+  @media (max-height: 520px) {
+    .drive { width: min(34vw, 270px); padding: 5px 8px; border-width: 1.5px; border-radius: 10px; opacity: .93; top: max(6px, env(safe-area-inset-top)); }
+    #dvText { font-size: 15px; line-height: 1.2; } #dvDist { font-size: 20px; }
+    #dvSub { font-size: 10.5px; margin: 1px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dvbtns { gap: 4px; flex-wrap: wrap; font-size: 11px; }
+    .dvbtns label { margin-right: 0; }
+    .dvbtns button { min-height: 32px; padding: 3px 8px; font-size: 11px; }
+  }
   #attr { position: absolute; left: 50%; transform: translateX(-50%); bottom: 4px; font: 500 11px var(--f-body); color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; z-index: 3; }
   #vkey { width: 100%; min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: 13px ui-monospace, Menlo, monospace; }
   #north { position: absolute; top: 10px; right: max(10px, env(safe-area-inset-right)); width: 44px; height: 44px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font: 700 13px var(--f-num); color: var(--fg); z-index: 3; pointer-events: none; }
@@ -805,7 +813,7 @@
   fetch('data/highways.json' + DV).then(r => r.json()).then(h => { HW = h; schedule(); }).catch(() => {});
   fetch('data/relief.png' + DV).then(r => r.blob()).then(b => createImageBitmap(b)).then(im => { RELIEF = im; schedule(); }).catch(() => {});
   Promise.all(['data/graph.json', 'data/coast.json', 'data/boundary.json', 'data/relief.json'].map(u => fetch(u + DV).then(r => r.json()))).then(([g, c, bd, rb]) => {
-    GR = g; $('ver').textContent = '데이터 ' + DV.slice(3) + ' · 회전금지 ' + (g.turns || []).length + '건'; COAST = c; BOUND = bd; RBOUNDS = rb; ROUTES = PRESETS;
+    GR = g; $('ver').textContent = '데이터 ' + DV.slice(3) + ' · 회전금지 ' + (g.turns || []).length + '건 · 화면 1228a'; COAST = c; BOUND = bd; RBOUNDS = rb; ROUTES = PRESETS;
     NET = g.edges.map(e => { const f = e[15]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); y0 = Math.min(y0, f[i + 1]); y1 = Math.max(y1, f[i + 1]); } return [e[6], e[12], e[13], f, [x0 / 1e5, y0 / 1e5, x1 / 1e5, y1 / 1e5]]; });
     resize(); fitTo([127.0, 37.0, 129.45, 38.65], true); syncMe();
   }).catch(() => { $('toast').hidden = false; $('toast').textContent = '데이터를 불러오지 못했습니다. 페이지를 새로고침해 주세요.'; });
