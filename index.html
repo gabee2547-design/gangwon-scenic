@@ -366,7 +366,7 @@
     if (heat) {
       for (let b = 0; b < 5; b++) {
         ctx.strokeStyle = ramp[b]; ctx.lineWidth = 1.6 * z; ctx.globalAlpha = 0.9; ctx.beginPath();
-        for (const it of NET) if (it[bi] === b && vis(it)) strokeFlat(it[3], 1e5); ctx.stroke();
+        for (const it of NET) if (it[bi] === b && it[0] !== 101 && vis(it)) strokeFlat(it[3], 1e5); ctx.stroke();
       }
       ctx.globalAlpha = 1;
     } else {
@@ -623,7 +623,7 @@
   }
   // Edge-based Dijkstra: 상태 = (지금 달리는 링크, 금지 추적값). 추적값 tn>0 이면 "진입 링크 ST를 지난 뒤 짧은 내부 링크만 타고 있는 중"이다.
   const INNER_M = 50, COMBO = [null], COMBOID = new Map();
-  function dijkstra(a, b, al) {
+  function dijkstra(a, b, al, hwOK) {   // hwOK: 고속도로 허용(빠른 길만). 경치 길은 고속도로를 타지 않는다.
     const E = GR.edges, n = E.length, sc = method === 's_C' ? 4 : 3, heap = [];
     const dist0 = new Float64Array(n).fill(Infinity), prev0 = new Float64Array(n).fill(-1), distM = new Map(), prevM = new Map();
     const getD = k => k < n ? dist0[k] : (distM.has(k) ? distM.get(k) : Infinity);
@@ -643,13 +643,14 @@
       if (id === undefined) { id = COMBO.length; COMBO.push(nxt); COMBOID.set(ck, id); }
       return id;
     };
-    for (let k = ADJ.start[a]; k < ADJ.start[a + 1]; k++) { const ei = ADJ.list[k], tn = stepTn(0, ei), key = ei + tn * n, d = w(E[ei]); setD(key, d, -1); push([d, key]); }
+    for (let k = ADJ.start[a]; k < ADJ.start[a + 1]; k++) { const ei = ADJ.list[k]; if (E[ei][6] === 101 && !hwOK) continue; const tn = stepTn(0, ei), key = ei + tn * n, d = w(E[ei]); setD(key, d, -1); push([d, key]); }
     let endKey = -1;
     while (heap.length) {
       const [d, key] = pop(); if (d > getD(key)) continue; const ei = key % n, tn = (key - ei) / n, e = E[ei]; if (e[1] === b) { endKey = key; break; }
       const v = e[1], deg = ADJ.start[v + 1] - ADJ.start[v];
       for (let k = ADJ.start[v]; k < ADJ.start[v + 1]; k++) {
         const nj = ADJ.list[k], f = E[nj];
+        if (f[6] === 101 && !hwOK) continue;
         if (f[1] === e[0] && deg > 1) continue;      // 막다른 길이 아니면 U턴하지 않음
         const nt = stepTn(tn, nj); if (nt < 0) continue;   // 회전 금지
         const nkey = nj + nt * n, nd = d + w(f); if (nd < getD(nkey)) { setD(nkey, nd, key); push([nd, nkey]); }
@@ -702,11 +703,13 @@
     if (!ADJ) buildAdj();
     const a = snap(...P.from_).id, b = snap(...P.to).id, out = [];
     for (const al of ALPHAS) {
-      const path = dijkstra(a, b, al);
+      const path = dijkstra(a, b, al, al === 0);   // 빠른 길(al=0)만 고속도로 허용
       if (!path) { out.push(out[0] || null); continue; }
       out.push(pack(path));
     }
-    const f = out[0] ? out[0].min : 1; out.forEach(r => { if (r) r.ratio = r.min / Math.max(f, 1); });
+    // 우회 한도는 "고속도로 없는 가장 빠른 길" 기준으로 잰다(경치 길은 고속도로를 못 타므로)
+    const bp = dijkstra(a, b, 0, false), base = bp ? pack(bp).min : (out[0] ? out[0].min : 1);
+    out.forEach(r => { if (r) r.ratio = r.min / Math.max(base, 1); });
     return (CACHE[key] = out);
   }
   const PRESETS = [
@@ -803,10 +806,10 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', schedule);
   new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-  const DV = '?v=20261224a';
+  const DV = '?v=20261231a';
   fetch('data/highways.json' + DV).then(r => r.json()).then(h => { HW = h; schedule(); }).catch(() => {});
   Promise.all(['data/graph.json', 'data/coast.json', 'data/boundary.json', 'data/relief.json'].map(u => fetch(u + DV).then(r => r.json()))).then(([g, c, bd, rb]) => {
-    GR = g; $('ver').textContent = '데이터 ' + DV.slice(3) + ' · 회전금지 ' + (g.turns || []).length + '건 · 화면 1228b'; COAST = c; BOUND = bd; RBOUNDS = rb; ROUTES = PRESETS;
+    GR = g; $('ver').textContent = '데이터 ' + DV.slice(3) + ' · 회전금지 ' + (g.turns || []).length + '건 · 화면 1231a'; COAST = c; BOUND = bd; RBOUNDS = rb; ROUTES = PRESETS;
     NET = g.edges.map(e => { const f = e[15]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); y0 = Math.min(y0, f[i + 1]); y1 = Math.max(y1, f[i + 1]); } return [e[6], e[12], e[13], f, [x0 / 1e5, y0 / 1e5, x1 / 1e5, y1 / 1e5]]; });
     resize(); fitTo([127.0, 37.0, 129.45, 38.65], true); syncMe();
   }).catch(() => { $('toast').hidden = false; $('toast').textContent = '데이터를 불러오지 못했습니다. 페이지를 새로고침해 주세요.'; });
